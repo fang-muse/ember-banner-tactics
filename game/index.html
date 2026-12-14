@@ -1,1 +1,1164 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ember Banner — a turn-based tactics game</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --tile: min(74px, calc((100vh - 132px) / 8), calc((100vw - 352px) / 10));
+    --ink: #f3e9d2; --dim: #c9b48a; --panel: #241a12; --panel2: #31221463;
+    --gold: #ffb340; --ember: #ff6b35; --blue: #3fa7ff; --red: #ff4757;
+    --green: #58d68a; --line: #6b4a26;
+  }
+  html, body { height: 100%; overflow: hidden; }
+  body {
+    font-family: Georgia, "Times New Roman", serif; color: var(--ink);
+    background:
+      radial-gradient(1100px 500px at 18% -10%, #7a3b14 0%, transparent 55%),
+      radial-gradient(900px 520px at 105% 110%, #173a4d 0%, transparent 55%),
+      linear-gradient(160deg, #1c120b 0%, #2a1a0e 48%, #141d24 100%);
+    display: flex; flex-direction: column; user-select: none;
+  }
+  /* ---------- top HUD ---------- */
+  header {
+    height: 56px; flex: 0 0 56px; display: flex; align-items: center; gap: 14px;
+    padding: 0 16px; border-bottom: 2px solid var(--line);
+    background: linear-gradient(180deg, #3a2412, #241608);
+    box-shadow: 0 4px 18px #000a;
+  }
+  .crest { font-size: 30px; color: var(--ember); text-shadow: 0 0 14px #ff6b35aa; }
+  h1 { font-size: 24px; letter-spacing: 2px; color: #ffd98a; white-space: nowrap;
+       text-shadow: 0 2px 0 #000, 0 0 18px #ff8c0033; }
+  h1 small { display: block; font-size: 10px; letter-spacing: 3px; color: var(--dim); }
+  .hud-chip {
+    border: 1px solid var(--line); border-radius: 8px; padding: 5px 12px;
+    background: #00000055; font-size: 14px; white-space: nowrap; text-align: center;
+  }
+  .hud-chip b { color: #ffd98a; font-size: 17px; }
+  #phaseBanner {
+    font-weight: bold; letter-spacing: 2px; padding: 7px 16px; border-radius: 8px;
+    background: linear-gradient(90deg, #1d4e79, #2f7fc4); border: 1px solid #7fc4ff;
+    box-shadow: 0 0 16px #3fa7ff55; white-space: nowrap; overflow: hidden; position: relative;
+  }
+  #phaseBanner.enemy { background: linear-gradient(90deg, #6e1420, #b02334); border-color: #ff8a96; box-shadow: 0 0 16px #ff475755; }
+  #phaseBanner.sweep::after {
+    content: ""; position: absolute; inset: 0;
+    background: linear-gradient(100deg, transparent 30%, #ffffff88 50%, transparent 70%);
+    animation: sweep .8s ease-out;
+  }
+  @keyframes sweep { from { transform: translateX(-110%);} to { transform: translateX(110%);} }
+  #objective { color: var(--dim); font-style: italic; font-size: 14px; white-space: nowrap; }
+  #objective b { color: var(--ink); font-style: normal; }
+  .spacer { flex: 1; }
+  button {
+    font-family: inherit; cursor: pointer; color: var(--ink);
+    background: linear-gradient(180deg, #4d3016, #33200e);
+    border: 1px solid #9a6a33; border-radius: 8px; padding: 7px 14px; font-size: 14px;
+    transition: filter .12s, transform .12s;
+  }
+  button:hover:not(:disabled) { filter: brightness(1.3); transform: translateY(-1px); }
+  button:disabled { opacity: .38; cursor: default; }
+  #endTurnBtn {
+    background: linear-gradient(180deg, #ff8c42, #d35400); border-color: #ffd0a0;
+    color: #fff7ea; font-weight: bold; letter-spacing: 1px; padding: 9px 20px; font-size: 15px;
+    box-shadow: 0 0 16px #ff6b3544;
+  }
+  /* ---------- main layout ---------- */
+  main { flex: 1; display: flex; gap: 14px; padding: 12px 16px 8px; min-height: 0; }
+  #boardWrap {
+    flex: 1; display: flex; align-items: center; justify-content: center; position: relative;
+    background: radial-gradient(700px 420px at 50% 40%, #ffffff10, transparent 70%);
+  }
+  #boardFrame {
+    padding: 10px; border-radius: 14px; position: relative;
+    background: linear-gradient(145deg, #5a3a1a, #2e1c0c 60%, #4a2f14);
+    border: 2px solid #8a5f2c; box-shadow: 0 18px 44px #000c, inset 0 0 0 2px #00000066;
+  }
+  #boardFrame.shake { animation: shake .38s; }
+  @keyframes shake {
+    0%,100% { transform: translate(0,0);} 20% { transform: translate(-7px,3px);}
+    40% { transform: translate(6px,-4px);} 60% { transform: translate(-5px,-2px);}
+    80% { transform: translate(4px,2px);}
+  }
+  #board { display: grid; grid-template-columns: repeat(10, var(--tile));
+           grid-template-rows: repeat(8, var(--tile)); gap: 2px; }
+  .tile {
+    position: relative; border-radius: 6px; overflow: hidden; cursor: pointer;
+    border: 1px solid #00000055; box-shadow: inset 0 0 0 1px #ffffff14, inset 0 -10px 18px #00000030;
+    transition: filter .1s;
+  }
+  .tile:hover { filter: brightness(1.18); }
+  .tile .glyph { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+                 font-size: calc(var(--tile) * .46); opacity: .5; pointer-events: none; }
+  .tile .tname { position: absolute; left: 4px; bottom: 2px; font-size: 9px; letter-spacing: 1px;
+                 text-transform: uppercase; color: #ffffffb8; text-shadow: 0 1px 2px #000; pointer-events: none; }
+  .tile .coord { position: absolute; right: 4px; top: 2px; font-size: 9px; color: #ffffff90;
+                 text-shadow: 0 1px 2px #000; pointer-events: none; }
+  .t-plains { background: linear-gradient(145deg, #8fae4e, #6d8a38 60%, #5c7830); }
+  .t-plains .glyph { color: #d8ecae; font-size: calc(var(--tile) * .3); }
+  .t-forest { background: radial-gradient(circle at 32% 30%, #3f7d3a, #26512a 65%, #1a3a20); }
+  .t-forest .glyph { color: #a8e063; opacity: .85; }
+  .t-hill { background: linear-gradient(160deg, #b08b57, #8a683c 55%, #6e522c); }
+  .t-hill .glyph { color: #f0d9ae; opacity: .8; }
+  .t-river { background: linear-gradient(120deg, #1d6f9e, #2f9ec9 45%, #17607f); cursor: not-allowed; }
+  .t-river .glyph { color: #bdefff; opacity: .9; letter-spacing: -4px; }
+  .t-bridge { background: repeating-linear-gradient(90deg, #9a6b3f 0 9px, #7c532c 9px 11px),
+              linear-gradient(#2f9ec9, #17607f); }
+  .t-bridge .glyph { color: #ffe2b0; opacity: .95; font-size: calc(var(--tile) * .34); }
+  .t-fort { background: linear-gradient(145deg, #9b8d7a, #6f6250 60%, #554a3c); }
+  .t-fort .glyph { color: #ffe9b8; opacity: .95; }
+  .tile.move::after, .tile.atk::after, .tile.heal::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+  }
+  .tile.move::after { background: #3fa7ff66; box-shadow: inset 0 0 0 2px #9fd4ff; }
+  .tile.atk::after { background: #ff475744; box-shadow: inset 0 0 0 2px #ff475788; }
+  .tile.heal::after { background: #58d68a55; box-shadow: inset 0 0 0 2px #a9f0c2; }
+  .tile.targetable::after { background: #ff475777; box-shadow: inset 0 0 0 3px #ffb3ba;
+                            animation: targetPulse .7s infinite alternate; }
+  @keyframes targetPulse { from { filter: brightness(1);} to { filter: brightness(1.45);} }
+  .tile.pathdot::before {
+    content: "●"; position: absolute; inset: 0; display: flex; align-items: center; justify-content: center;
+    color: #fff; font-size: 15px; text-shadow: 0 0 8px #3fa7ff, 0 1px 3px #000; z-index: 3; pointer-events: none;
+  }
+  .tile.cursor { box-shadow: inset 0 0 0 3px #fff, inset 0 0 18px #ffffff88; z-index: 2; }
+  /* ---------- units ---------- */
+  .unit { position: absolute; inset: 0; z-index: 4; pointer-events: none;
+          display: flex; flex-direction: column; align-items: center; justify-content: center; }
+  .disc {
+    width: calc(var(--tile) * .62); height: calc(var(--tile) * .62); border-radius: 50%;
+    display: flex; align-items: center; justify-content: center; position: relative;
+    font-size: calc(var(--tile) * .42); line-height: 1; color: #fff;
+    text-shadow: 0 2px 4px #000c; border: 3px solid;
+    box-shadow: 0 5px 12px #000a, inset 0 -8px 14px #00000066, inset 0 6px 10px #ffffff44;
+    transition: transform .15s;
+  }
+  .unit.hero .disc { background: radial-gradient(circle at 35% 28%, #4f83c2, #1d3f66 72%); border-color: #ffd98a; }
+  .unit.enemy .disc { background: radial-gradient(circle at 35% 28%, #8a3a3a, #47141c 72%); border-color: #ff8a96; }
+  .unit.boss .disc { border-color: #ff4757; box-shadow: 0 0 18px #ff4757aa, 0 5px 12px #000a; }
+  .unit .badge {
+    position: absolute; right: -5px; top: -5px; width: 19px; height: 19px; border-radius: 50%;
+    font-size: 11px; display: flex; align-items: center; justify-content: center;
+    background: #1c120b; border: 1.5px solid #ffd98a; color: #ffd98a; text-shadow: none;
+  }
+  .unit.enemy .badge { border-color: #ff8a96; color: #ffb3ba; }
+  .unit.selected .disc { transform: scale(1.14); animation: selPulse .8s infinite alternate; }
+  @keyframes selPulse { from { box-shadow: 0 0 8px #ffd98a88, 0 5px 12px #000a; }
+                        to { box-shadow: 0 0 24px #ffd98a, 0 5px 12px #000a; } }
+  .unit.done { filter: grayscale(.85) brightness(.72); }
+  .unit.dead { opacity: 0; transform: scale(.6) rotate(-14deg); transition: all .55s; }
+  .hpbar { width: calc(var(--tile) * .78); height: 7px; margin-top: 2px; border-radius: 4px;
+           background: #000000a8; border: 1px solid #000; overflow: hidden; }
+  .hpfill { height: 100%; border-radius: 3px; transition: width .45s ease;
+            background: linear-gradient(90deg, #37b24d, #8ce99a); }
+  .hpfill.low { background: linear-gradient(90deg, #e03131, #ff8787); }
+  .hpfill.mid { background: linear-gradient(90deg, #f08c00, #ffd43b); }
+  .uname { font-size: 10.5px; font-weight: bold; letter-spacing: .4px; color: #fff;
+           text-shadow: 0 1px 3px #000, 0 0 6px #000; margin-top: 1px; white-space: nowrap; }
+  .floater {
+    position: absolute; z-index: 9; font-weight: bold; pointer-events: none; white-space: nowrap;
+    text-shadow: 0 2px 4px #000, 0 0 10px #000; animation: floatUp 1.5s ease-out forwards;
+  }
+  @keyframes floatUp {
+    0% { opacity: 0; transform: translate(-50%, 6px) scale(.7); }
+    18% { opacity: 1; transform: translate(-50%, -6px) scale(1.15); }
+    100% { opacity: 0; transform: translate(-50%, -46px) scale(1); }
+  }
+  /* ---------- sidebar ---------- */
+  aside { width: 302px; flex: 0 0 302px; display: flex; flex-direction: column; gap: 7px; min-height: 0; }
+  .card {
+    background: linear-gradient(165deg, #2e2013ee, #1d130bcc);
+    border: 1px solid var(--line); border-radius: 11px; padding: 7px 11px;
+    box-shadow: 0 8px 20px #0008;
+  }
+  .card h2 { font-size: 10.5px; letter-spacing: 3px; color: var(--dim); margin-bottom: 5px; }
+  #turnOrder { display: flex; gap: 5px; }
+  .portrait {
+    flex: 1; text-align: center; border-radius: 8px; padding: 4px 0 3px; font-size: 19px;
+    background: #00000055; border: 1.5px solid #5a4020; position: relative;
+  }
+  .portrait small { display: block; font-size: 8.5px; letter-spacing: .3px; color: var(--dim);
+                    overflow: hidden; text-overflow: ellipsis; }
+  .portrait.hero { color: #bcd8ff; } .portrait.enemy { color: #ffb3ba; }
+  .portrait.active { border-color: var(--gold); background: #ffb3402b; box-shadow: 0 0 12px #ffb34066; }
+  .portrait.done { opacity: .42; filter: grayscale(.8); }
+  .portrait.dead { opacity: .18; filter: grayscale(1); }
+  #unitCard .head { display: flex; align-items: center; gap: 10px; }
+  #unitCard .bigdisc {
+    width: 46px; height: 46px; border-radius: 50%; font-size: 29px; flex: 0 0 46px;
+    display: flex; align-items: center; justify-content: center; color: #fff;
+    background: radial-gradient(circle at 35% 28%, #4f83c2, #1d3f66 72%);
+    border: 2.5px solid #ffd98a; text-shadow: 0 2px 4px #000;
+  }
+  #unitCard.enemy .bigdisc { background: radial-gradient(circle at 35% 28%, #8a3a3a, #47141c 72%); border-color: #ff8a96; }
+  #unitName { font-size: 18px; color: #ffd98a; }
+  #unitClass { font-size: 12px; color: var(--dim); font-style: italic; }
+  .bigbar { height: 11px; border-radius: 6px; background: #000a; border: 1px solid #000;
+            overflow: hidden; margin: 7px 0 3px; position: relative; }
+  .bigbar .hpfill { transition: width .45s ease; }
+  #hpText { font-size: 12px; color: var(--dim); text-align: right; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; margin-top: 6px; }
+  .stat { background: #00000055; border: 1px solid #5a4020; border-radius: 7px;
+          text-align: center; padding: 4px 0; font-size: 15px; font-weight: bold; }
+  .stat small { display: block; font-size: 9px; letter-spacing: 2px; color: var(--dim); font-weight: normal; }
+  #actions { display: flex; gap: 6px; margin-top: 9px; }
+  #actions button { flex: 1; padding: 8px 2px; font-size: 13.5px; }
+  #skillBtn { background: linear-gradient(180deg, #7a3b8f, #4a1f5c); border-color: #d8a7ff; }
+  #forecast { border-color: #8a3a3a; }
+  #forecastBody { font-size: 13.5px; line-height: 1.5; }
+  #forecastBody .vs { display: flex; justify-content: space-between; font-size: 15px; font-weight: bold; }
+  #forecastBody .vs .a { color: #bcd8ff; } #forecastBody .vs .d { color: #ffb3ba; }
+  #forecastBody table { width: 100%; border-collapse: collapse; margin-top: 4px; }
+  #forecastBody td { padding: 1.5px 0; color: var(--ink); }
+  #forecastBody td:first-child { color: var(--dim); }
+  #forecastBody td:last-child { text-align: right; font-weight: bold; }
+  .empty-note { color: var(--dim); font-style: italic; font-size: 13px; }
+  #terrainInfo { font-size: 13.5px; line-height: 1.45; }
+  #terrainInfo b { color: #ffd98a; }
+  #logCard { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  #log { list-style: none; font-size: 12px; line-height: 1.38; overflow: hidden; }
+  #log li { padding: 2px 0; border-bottom: 1px dashed #ffffff14; color: #e8dcc0; }
+  #log li:first-child { color: #ffd98a; }
+  #log .bad { color: #ff9aa5; } #log .good { color: #9fe8b4; } #log .sys { color: #9fd4ff; font-style: italic; }
+  /* ---------- footer / overlays ---------- */
+  footer {
+    flex: 0 0 34px; display: flex; align-items: center; gap: 18px; padding: 0 18px;
+    font-size: 12.5px; color: var(--dim); border-top: 1px solid #5a4020;
+    background: #160e07cc;
+  }
+  footer b { color: var(--ink); }
+  #hint { color: #ffd98a; font-style: italic; }
+  .overlay {
+    position: absolute; inset: 0; z-index: 20; display: none;
+    align-items: center; justify-content: center; flex-direction: column; gap: 12px;
+    background: radial-gradient(600px 380px at 50% 45%, #00000055, #000000c8);
+    text-align: center; border-radius: 14px;
+  }
+  .overlay.show { display: flex; }
+  .overlay .banner { font-size: 58px; letter-spacing: 8px; font-weight: bold;
+                     color: #ffd98a; text-shadow: 0 0 34px #ffb340aa, 0 4px 0 #000; }
+  .overlay.defeat .banner { color: #ff8a96; text-shadow: 0 0 34px #ff4757aa, 0 4px 0 #000; }
+  .overlay p { font-size: 17px; color: var(--ink); line-height: 1.65; }
+  .overlay button { font-size: 17px; padding: 11px 30px; font-weight: bold;
+                    background: linear-gradient(180deg, #ff8c42, #d35400); border-color: #ffd0a0; }
+  #helpPanel {
+    position: absolute; z-index: 15; right: 14px; top: 12px; width: 330px; display: none;
+    background: #1d130bf2; border: 1px solid var(--gold); border-radius: 12px;
+    padding: 14px 18px; font-size: 13.5px; line-height: 1.65; box-shadow: 0 18px 40px #000c;
+  }
+  #helpPanel.show { display: block; }
+  #helpPanel h3 { color: #ffd98a; letter-spacing: 2px; margin-bottom: 6px; }
+</style>
+</head>
+<body>
+<header>
+  <div class="crest">♞</div>
+  <h1>EMBER BANNER<small>RETAKE THE RIVER FORD</small></h1>
+  <div class="hud-chip">TURN<br><b id="turnNum">1</b></div>
+  <div id="phaseBanner">⚔ PLAYER PHASE</div>
+  <div id="objective">Objective — <b>Rout the ash raiders</b> · <span id="foeCount"></span></div>
+  <div class="spacer"></div>
+  <button id="helpBtn" title="How to play">? How to play</button>
+  <button id="soundBtn" title="Toggle sound">🔊</button>
+  <button id="restartBtn" title="Restart battle">↻ Restart</button>
+  <button id="endTurnBtn">END TURN ▸</button>
+</header>
 
+<main>
+  <section id="boardWrap">
+    <div id="boardFrame">
+      <div id="board" role="grid" aria-label="Battlefield, 10 by 8"></div>
+      <div class="overlay" id="endOverlay">
+        <div class="banner" id="endBanner">VICTORY</div>
+        <p id="endText"></p>
+        <button id="againBtn">⚔ Play Again</button>
+      </div>
+      <div id="helpPanel">
+        <h3>HOW TO PLAY</h3>
+        <p>Click a hero to see <b style="color:#9fd4ff">blue move range</b> and
+        <b style="color:#ff9aa5">red attack reach</b>. Click a blue tile to move,
+        then choose <b>Attack</b>, <b>Skill</b> or <b>Wait</b>. Hover an enemy to
+        read the combat forecast before you strike — defenders counterattack
+        if you stand in their range.</p>
+        <p>🌲 Forest: +2 DEF, harder to hit, costs 2 to enter. ▲ Hill: +1 ATK for
+        ranged units, +1 DEF. ⌂ Fort: +2 DEF and heals 4 HP each turn.
+        ≈ River is impassable — cross at the bridge, and hold it!</p>
+        <p>Keys: arrows/WASD move cursor · Enter select · Tab next hero ·
+        E end turn · Esc cancel.</p>
+      </div>
+    </div>
+  </section>
+
+  <aside>
+    <div class="card">
+      <h2>TURN ORDER</h2>
+      <div id="turnOrder"></div>
+    </div>
+    <div class="card" id="unitCard">
+      <h2>SELECTED UNIT</h2>
+      <div class="head">
+        <div class="bigdisc" id="unitGlyph">♞</div>
+        <div><div id="unitName">—</div><div id="unitClass">Click a hero to command</div></div>
+      </div>
+      <div class="bigbar"><div class="hpfill" id="unitHpFill" style="width:100%"></div></div>
+      <div id="hpText">HP — / —</div>
+      <div class="stats">
+        <div class="stat"><small>ATK</small><span id="stAtk">–</span></div>
+        <div class="stat"><small>DEF</small><span id="stDef">–</span></div>
+        <div class="stat"><small>MOV</small><span id="stMov">–</span></div>
+        <div class="stat"><small>RNG</small><span id="stRng">–</span></div>
+      </div>
+      <div id="actions">
+        <button id="attackBtn" disabled>⚔ Attack</button>
+        <button id="skillBtn" disabled>✦ Skill</button>
+        <button id="waitBtn" disabled>⏳ Wait</button>
+      </div>
+    </div>
+    <div class="card" id="forecast">
+      <h2>COMBAT FORECAST</h2>
+      <div id="forecastBody"><span class="empty-note">Hover an enemy in reach to preview damage, hit chance and the counterattack.</span></div>
+    </div>
+    <div class="card">
+      <h2>TERRAIN</h2>
+      <div id="terrainInfo"><span class="empty-note">Hover a tile to inspect the ground.</span></div>
+    </div>
+    <div class="card" id="logCard">
+      <h2>BATTLE LOG</h2>
+      <ul id="log"></ul>
+    </div>
+  </aside>
+</main>
+
+<footer>
+  <span><b>Click</b> select / move / strike</span>
+  <span><b>Tab</b> next hero</span>
+  <span><b>Arrows</b> cursor</span>
+  <span><b>Enter</b> confirm</span>
+  <span><b>Esc</b> cancel</span>
+  <span><b>E</b> end turn</span>
+  <span class="spacer"></span>
+  <span id="hint">Select a hero to begin.</span>
+</footer>
+
+<script>
+"use strict";
+/* ================= Ember Banner — turn-based tactics =================
+   Four ember knights retake a river ford from six ash raiders.
+   Single file, no network. Seed via ?seed=, screenshot states via ?shot=. */
+const COLS = 10, ROWS = 8;
+const params = new URLSearchParams(location.search);
+const SHOT = params.get("shot") || "";
+let rngState = (parseInt(params.get("seed") || "7", 10) >>> 0) || 7;
+function rand() { // mulberry32
+  rngState |= 0; rngState = (rngState + 0x6D2B79F5) | 0;
+  let t = Math.imul(rngState ^ (rngState >>> 15), 1 | rngState);
+  t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+  return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+}
+const $ = id => document.getElementById(id);
+const key = (x, y) => x + "," + y;
+const dist = (a, b) => Math.abs(a.x - b.x) + Math.abs(a.y - b.y);
+const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const sleep = ms => new Promise(r => setTimeout(r, SHOT ? 0 : ms));
+
+/* ---------------- terrain ---------------- */
+const MAP = [
+  "..F..~.F..",
+  ".F.H.~..H.",
+  "..H..~.F..",
+  ".T...B..T.",
+  "....FB....",
+  "..F..~..H.",
+  ".H...~.F..",
+  "..F..~..F."
+];
+const TERRAIN = {
+  ".": { name: "Plains", glyph: "·", cost: 1, def: 0, avoid: 0,
+         desc: "Open ground. No bonuses — move freely, but you stand exposed." },
+  "F": { name: "Forest", glyph: "♣", cost: 2, def: 2, avoid: 15,
+         desc: "+2 DEF and +15 avoid for the defender. Costs 2 movement to enter." },
+  "H": { name: "Hill", glyph: "▲", cost: 2, def: 1, avoid: 5,
+         desc: "+1 DEF, and ranged units gain +1 ATK shooting from high ground." },
+  "~": { name: "River", glyph: "≈≈", cost: 99, def: 0, avoid: 0,
+         desc: "Deep, fast water. Impassable — cross at the bridge." },
+  "B": { name: "Bridge", glyph: "═", cost: 1, def: 0, avoid: 0,
+         desc: "The only crossing. Whoever holds the bridge holds the ford." },
+  "T": { name: "Fort", glyph: "⌂", cost: 1, def: 2, avoid: 10,
+         desc: "+2 DEF, +10 avoid, and restores 4 HP at the start of your turn." }
+};
+const terrainAt = (x, y) => TERRAIN[MAP[y][x]];
+const terrainName = (x, y) => terrainAt(x, y).name;
+
+/* ---------------- units ---------------- */
+let nextId = 1;
+function makeUnit(side, name, cls, glyph, badge, x, y, hp, atk, def, mov, rMin, rMax, skill, skillDesc) {
+  return { id: nextId++, side, name, cls, glyph, badge, x, y, hp, maxHp: hp,
+           atk, def, mov, rMin, rMax, skill, skillDesc, cooldown: 0,
+           done: false, moved: false, alive: true, boss: false, buffDef: 0 };
+}
+function freshUnits() {
+  nextId = 1;
+  const u = [
+    makeUnit("hero", "Aldric", "Knight", "♞", "⚔", 3, 3, 34, 11, 6, 4, 1, 1,
+             "Shield Wall", "Adjacent allies gain +3 DEF until next turn."),
+    makeUnit("hero", "Mira", "Archer", "♗", "➹", 2, 5, 24, 10, 3, 5, 2, 3,
+             "Volley", "Shoot a target and every enemy beside it."),
+    makeUnit("hero", "Sera", "Mage", "♝", "✦", 2, 2, 22, 12, 2, 4, 1, 2,
+             "Ember Nova", "Blast a tile and all enemies around it; ignores half DEF."),
+    makeUnit("hero", "Elowen", "Cleric", "♕", "✚", 1, 4, 26, 7, 4, 4, 1, 1,
+             "Mend", "Restore 12 HP to an ally within 2 tiles."),
+    makeUnit("enemy", "Ghor", "Brute", "♟", "⚒", 6, 3, 32, 12, 4, 3, 1, 1, "", ""),
+    makeUnit("enemy", "Vex", "Raider Captain", "♛", "♛", 7, 3, 40, 13, 5, 4, 1, 1, "", ""),
+    makeUnit("enemy", "Pell", "Spearman", "♜", "†", 7, 5, 27, 10, 5, 4, 1, 1, "", ""),
+    makeUnit("enemy", "Rook", "Bowman", "♗", "➹", 8, 2, 22, 10, 3, 4, 2, 3, "", ""),
+    makeUnit("enemy", "Maud", "Hexer", "♝", "☾", 8, 4, 21, 11, 2, 4, 1, 2, "", ""),
+    makeUnit("enemy", "Skarn", "Raider", "♞", "⚔", 6, 6, 26, 10, 4, 5, 1, 1, "", "")
+  ];
+  u[5].boss = true;
+  return u;
+}
+
+/* ---------------- state ---------------- */
+let units, turn, phase, selected, mode, reachable, attackTiles, hoverTile,
+    cursor, forecastTarget, logEntries, busy, gameOver, soundOn = true;
+function resetState() {
+  units = freshUnits(); turn = 1; phase = "player"; selected = null;
+  mode = "idle"; reachable = new Map(); attackTiles = new Set();
+  hoverTile = null; cursor = { x: 3, y: 3 }; forecastTarget = null;
+  logEntries = []; busy = false; gameOver = false;
+}
+const unitAt = (x, y) => units.find(u => u.alive && u.x === x && u.y === y);
+const heroes = () => units.filter(u => u.side === "hero");
+const enemies = () => units.filter(u => u.side === "enemy");
+const inBoard = (x, y) => x >= 0 && y >= 0 && x < COLS && y < ROWS;
+
+/* ---------------- sound (WebAudio bleeps) ---------------- */
+let audioCtx = null;
+function beep(freq, dur, type, vol, delay) {
+  if (!soundOn || SHOT) return;
+  try {
+    audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+    const t = audioCtx.currentTime + (delay || 0);
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.type = type || "sine"; o.frequency.setValueAtTime(freq, t);
+    g.gain.setValueAtTime(vol || 0.08, t);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    o.connect(g); g.connect(audioCtx.destination); o.start(t); o.stop(t + dur);
+  } catch (e) { /* audio is decoration only */ }
+}
+const sfx = {
+  select: () => beep(660, .08, "triangle", .05),
+  move:   () => { beep(330, .07, "triangle", .045); beep(440, .07, "triangle", .045, .07); },
+  hit:    () => beep(150, .16, "sawtooth", .09),
+  crit:   () => { beep(880, .2, "square", .08); beep(1320, .26, "square", .06, .06); },
+  miss:   () => beep(220, .14, "sine", .05),
+  heal:   () => { beep(523, .16, "sine", .06); beep(784, .22, "sine", .06, .1); },
+  death:  () => beep(110, .45, "sawtooth", .09),
+  win:    () => [523, 659, 784, 1046].forEach((f, i) => beep(f, .3, "triangle", .08, i * .14)),
+  lose:   () => [392, 330, 262, 196].forEach((f, i) => beep(f, .34, "triangle", .08, i * .17))
+};
+
+/* ---------------- battle log ---------------- */
+function addLog(html, cls) {
+  logEntries.unshift({ html, cls: cls || "" });
+  logEntries = logEntries.slice(0, 30);
+  renderLog();
+}
+function renderLog() {
+  $("log").innerHTML = logEntries.slice(0, 7)
+    .map(e => `<li class="${e.cls}">${e.html}</li>`).join("");
+}
+function setHint(text) { $("hint").textContent = text; }
+
+/* ---------------- movement (Dijkstra over terrain costs) ---------------- */
+function computeReachable(unit) {
+  const best = new Map(); // key -> {cost, prev}
+  const startK = key(unit.x, unit.y);
+  best.set(startK, { cost: 0, prev: null, x: unit.x, y: unit.y });
+  const queue = [{ x: unit.x, y: unit.y, cost: 0 }];
+  while (queue.length) {
+    queue.sort((a, b) => a.cost - b.cost);
+    const cur = queue.shift();
+    if (cur.cost > best.get(key(cur.x, cur.y)).cost) continue;
+    for (const [dx, dy] of [[1,0],[-1,0],[0,1],[0,-1]]) {
+      const nx = cur.x + dx, ny = cur.y + dy;
+      if (!inBoard(nx, ny)) continue;
+      const t = terrainAt(nx, ny);
+      if (t.cost >= 99) continue;                       // river
+      const occ = unitAt(nx, ny);
+      if (occ && occ.side !== unit.side) continue;      // cannot pass enemies
+      const nc = cur.cost + t.cost;
+      if (nc > unit.mov) continue;
+      const k = key(nx, ny);
+      if (!best.has(k) || nc < best.get(k).cost) {
+        best.set(k, { cost: nc, prev: key(cur.x, cur.y), x: nx, y: ny });
+        queue.push({ x: nx, y: ny, cost: nc });
+      }
+    }
+  }
+  // cannot END on an occupied tile (allies may be passed through)
+  for (const [k, v] of [...best]) {
+    const occ = unitAt(v.x, v.y);
+    if (occ && occ !== unit) best.delete(k);
+  }
+  return best;
+}
+function pathTo(reach, x, y) {
+  const path = []; let k = key(x, y);
+  while (k && reach.has(k)) {
+    const node = reach.get(k); path.unshift({ x: node.x, y: node.y }); k = node.prev;
+  }
+  return path;
+}
+function attackReach(unit, reach) {
+  // every tile this unit could strike after moving (red overlay)
+  const tiles = new Set();
+  const origins = reach && reach.size ? [...reach.values()] : [unit];
+  for (const o of origins)
+    for (let x = 0; x < COLS; x++) for (let y = 0; y < ROWS; y++) {
+      const d = Math.abs(x - o.x) + Math.abs(y - o.y);
+      if (d >= unit.rMin && d <= unit.rMax) tiles.add(key(x, y));
+    }
+  return tiles;
+}
+const targetsFrom = (unit, foes) =>
+  foes.filter(f => f.alive && dist(unit, f) >= unit.rMin && dist(unit, f) <= unit.rMax);
+
+/* ---------------- combat maths ---------------- */
+function forecast(att, def) {
+  const d = dist(att, def);
+  const attT = terrainAt(att.x, att.y), defT = terrainAt(def.x, def.y);
+  const ranged = att.rMax > 1;
+  const hillBonus = (ranged && MAP[att.y][att.x] === "H") ? 1 : 0;
+  const magic = att.cls === "Mage" || att.cls === "Hexer";
+  const effDef = Math.floor((def.def + def.buffDef) * (magic ? 0.5 : 1)) + defT.def;
+  const dmg = Math.max(1, att.atk + hillBonus - effDef);
+  const hit = clamp(88 - defT.avoid + (att.cls === "Archer" ? 6 : 0), 35, 98);
+  const crit = att.cls === "Archer" ? 16 : 10;
+  let counter = null;
+  if (d >= def.rMin && d <= def.rMax) {
+    const defMagic = def.cls === "Mage" || def.cls === "Hexer";
+    const cEff = Math.floor((att.def + att.buffDef) * (defMagic ? 0.5 : 1)) + attT.def;
+    counter = { dmg: Math.max(1, def.atk - cEff),
+                hit: clamp(88 - attT.avoid, 35, 98) };
+  }
+  return { dmg, hit, crit, counter, defTerrain: defT, hillBonus, magic,
+           inRange: d >= att.rMin && d <= att.rMax, distance: d };
+}
+function spawnFloater(x, y, text, color, size) {
+  const tile = tileEls[y][x];
+  const el = document.createElement("div");
+  el.className = "floater"; el.textContent = text;
+  el.style.left = "50%"; el.style.top = "8%";
+  el.style.color = color; el.style.fontSize = (size || 21) + "px";
+  tile.appendChild(el);
+  setTimeout(() => el.remove(), SHOT ? 60000 : 1550);
+}
+async function strike(att, def, opts) {
+  opts = opts || {};
+  const f = forecast(att, def);
+  const roll = rand() * 100;
+  if (!opts.guaranteed && roll > f.hit) {
+    spawnFloater(def.x, def.y, "MISS", "#cfd8dc", 17); sfx.miss();
+    addLog(`${att.name} strikes at ${def.name} — <b>miss</b> (${f.hit}% to hit, ${def.name} on ${f.defTerrain.name}).`,
+           att.side === "hero" ? "bad" : "good");
+    render(); await sleep(420); return { hit: false, killed: false };
+  }
+  const isCrit = opts.forceCrit || rand() * 100 < f.crit;
+  const dmg = isCrit ? Math.round(f.dmg * 1.7) : f.dmg;
+  def.hp = Math.max(0, def.hp - dmg);
+  spawnFloater(def.x, def.y, (isCrit ? "CRIT −" : "−") + dmg,
+               isCrit ? "#ffd43b" : (def.side === "hero" ? "#ff8787" : "#ffe2b0"),
+               isCrit ? 27 : 21);
+  if (isCrit) { sfx.crit(); $("boardFrame").classList.remove("shake");
+                void $("boardFrame").offsetWidth; $("boardFrame").classList.add("shake"); }
+  else sfx.hit();
+  addLog(`${att.name} hits ${def.name} for <b>${dmg}</b>${isCrit ? " — critical!" : ""}` +
+         ` (${def.name} ${def.hp}/${def.maxHp} HP, ${f.defTerrain.name} +${f.defTerrain.def} DEF).`,
+         def.side === "enemy" ? "good" : "bad");
+  let killed = false;
+  if (def.hp <= 0 && def.alive) {
+    def.alive = false; killed = true; sfx.death();
+    addLog(`☠ <b>${def.name}</b> the ${def.cls} falls!`, def.side === "enemy" ? "good" : "bad");
+  }
+  render(); await sleep(520);
+  return { hit: true, crit: isCrit, dmg, killed };
+}
+async function resolveCombat(att, def) {
+  const f = forecast(att, def);
+  const res = await strike(att, def);
+  if (!res.killed && def.alive && f.counter && att.alive) {
+    addLog(`${def.name} counterattacks!`, "sys");
+    await sleep(260);
+    await strike(def, att);
+  }
+  checkEnd();
+}
+function checkEnd() {
+  if (gameOver) return;
+  if (enemies().every(u => !u.alive)) {
+    gameOver = true; phase = "over"; sfx.win();
+    const standing = heroes().filter(u => u.alive).length;
+    $("endBanner").textContent = "⚔ VICTORY";
+    $("endOverlay").classList.remove("defeat");
+    $("endText").innerHTML =
+      `The ford is yours — the ember banner flies over the bridge again.<br>` +
+      `Turns used: <b>${turn}</b> · Heroes standing: <b>${standing} / 4</b>` +
+      (standing === 4 ? " · <b>Flawless!</b>" : "");
+    $("endOverlay").classList.add("show");
+    addLog("⚔ <b>Victory!</b> The ash raiders are routed.", "good");
+  } else if (heroes().every(u => !u.alive)) {
+    gameOver = true; phase = "over"; sfx.lose();
+    $("endBanner").textContent = "☠ DEFEAT";
+    $("endOverlay").classList.add("defeat");
+    $("endText").innerHTML =
+      `The banner falls at the ford on turn <b>${turn}</b>.<br>` +
+      `Hold the bridge, use the forest, and keep Elowen behind the line.`;
+    $("endOverlay").classList.add("show");
+    addLog("☠ <b>Defeat.</b> The ember banner has fallen.", "bad");
+  }
+  render();
+}
+
+/* ---------------- rendering ---------------- */
+const tileEls = [];
+function buildBoard() {
+  const board = $("board"); board.innerHTML = ""; tileEls.length = 0;
+  for (let y = 0; y < ROWS; y++) {
+    tileEls.push([]);
+    for (let x = 0; x < COLS; x++) {
+      const ch = MAP[y][x], t = TERRAIN[ch];
+      const el = document.createElement("div");
+      el.className = "tile t-" + t.name.toLowerCase();
+      el.dataset.x = x; el.dataset.y = y;
+      el.setAttribute("role", "gridcell");
+      el.innerHTML =
+        `<div class="glyph">${t.glyph}</div>` +
+        (ch !== "." ? `<div class="tname">${t.name}</div>` : "") +
+        `<div class="coord">${"ABCDEFGHIJ"[x]}${y + 1}</div>`;
+      el.addEventListener("click", () => onTileClick(x, y));
+      el.addEventListener("mouseenter", () => onTileHover(x, y));
+      board.appendChild(el); tileEls[y].push(el);
+    }
+  }
+}
+function hpClass(u) {
+  const p = u.hp / u.maxHp;
+  return p <= 0.3 ? "low" : p <= 0.6 ? "mid" : "";
+}
+function render() {
+  $("turnNum").textContent = turn;
+  const banner = $("phaseBanner");
+  banner.textContent = phase === "enemy" ? "☠ ENEMY PHASE"
+                     : phase === "over" ? "⚑ BATTLE OVER" : "⚔ PLAYER PHASE";
+  banner.classList.toggle("enemy", phase === "enemy");
+  $("foeCount").textContent =
+    `${enemies().filter(u => u.alive).length} raiders remain`;
+  $("endTurnBtn").disabled = phase !== "player" || busy || gameOver;
+
+  // path preview tiles
+  let pathSet = new Set();
+  if (selected && mode === "idle" && hoverTile &&
+      reachable.has(key(hoverTile.x, hoverTile.y)))
+    pathSet = new Set(pathTo(reachable, hoverTile.x, hoverTile.y)
+      .slice(1).map(p => key(p.x, p.y)));
+  const targetable = new Set();
+  if (selected && (mode === "targeting" || mode === "skillTarget"))
+    targetsFrom(selected, enemies()).forEach(u => targetable.add(key(u.x, u.y)));
+  if (selected && mode === "healTarget")
+    heroes().filter(u => u.alive && u !== selected && dist(selected, u) <= 2 &&
+                    u.hp < u.maxHp)
+      .forEach(u => targetable.add(key(u.x, u.y)));
+
+  for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
+    const el = tileEls[y][x], k = key(x, y);
+    el.classList.toggle("move", mode === "idle" && reachable.has(k) &&
+                        !(selected && selected.x === x && selected.y === y));
+    el.classList.toggle("atk", (mode === "idle" || mode === "targeting") &&
+                        attackTiles.has(k) && !reachable.has(k));
+    el.classList.toggle("heal", mode === "healTarget" && targetable.has(k));
+    el.classList.toggle("targetable", mode !== "healTarget" && targetable.has(k));
+    el.classList.toggle("pathdot", pathSet.has(k));
+    el.classList.toggle("cursor", cursor.x === x && cursor.y === y);
+    el.querySelectorAll(".unit").forEach(n => n.remove());
+    const u = unitAt(x, y);
+    if (u) {
+      const div = document.createElement("div");
+      div.className = "unit " + u.side + (u.boss ? " boss" : "") +
+        (selected === u ? " selected" : "") + (u.done ? " done" : "");
+      div.innerHTML =
+        `<div class="disc">${u.glyph}<span class="badge">${u.badge}</span></div>` +
+        `<div class="hpbar"><div class="hpfill ${hpClass(u)}" ` +
+        `style="width:${Math.round(100 * u.hp / u.maxHp)}%"></div></div>` +
+        `<div class="uname">${u.name} ${u.hp}</div>`;
+      el.appendChild(div);
+    }
+  }
+  renderTurnOrder(); renderUnitCard(); renderForecast(); renderTerrainInfo();
+}
+function renderTurnOrder() {
+  const order = [...units].sort((a, b) =>
+    (a.side === b.side ? b.mov - a.mov : a.side === "hero" ? -1 : 1));
+  $("turnOrder").innerHTML = order.map(u =>
+    `<div class="portrait ${u.side}${selected === u ? " active" : ""}` +
+    `${!u.alive ? " dead" : u.done ? " done" : ""}" title="${u.name} — ${u.cls}">` +
+    `${u.glyph}<small>${u.name}</small></div>`).join("");
+}
+function renderUnitCard() {
+  const u = selected || (hoverTile && unitAt(hoverTile.x, hoverTile.y));
+  const card = $("unitCard");
+  if (!u) {
+    $("unitName").textContent = "—";
+    $("unitClass").textContent = "Click a hero to command";
+    $("unitGlyph").textContent = "♞"; $("hpText").textContent = "HP — / —";
+    $("unitHpFill").style.width = "100%";
+    ["stAtk","stDef","stMov","stRng"].forEach(id => $(id).textContent = "–");
+  } else {
+    card.classList.toggle("enemy", u.side === "enemy");
+    $("unitGlyph").textContent = u.glyph;
+    $("unitName").textContent = u.name + (u.boss ? " ★" : "");
+    $("unitClass").textContent = u.cls + (u.side === "hero" ? " · Ember Banner" : " · Ash Raiders") +
+      (u.buffDef ? ` · +${u.buffDef} DEF (Shield Wall)` : "");
+    $("unitHpFill").style.width = Math.round(100 * u.hp / u.maxHp) + "%";
+    $("unitHpFill").className = "hpfill " + hpClass(u);
+    $("hpText").textContent = `HP ${u.hp} / ${u.maxHp}` +
+      (u.done ? " · acted" : u.moved ? " · moved" : "");
+    $("stAtk").textContent = u.atk; $("stDef").textContent = u.def + u.buffDef;
+    $("stMov").textContent = u.mov;
+    $("stRng").textContent = u.rMin === u.rMax ? u.rMax : u.rMin + "–" + u.rMax;
+  }
+  const canAct = selected && phase === "player" && !busy && !gameOver &&
+                 !selected.done && selected.side === "hero";
+  const foesInReach = canAct ? targetsFrom(selected, enemies()).length : 0;
+  $("attackBtn").disabled = !canAct || foesInReach === 0;
+  $("attackBtn").textContent = mode === "targeting" ? "⚔ Pick target…" : "⚔ Attack";
+  const skillReady = canAct && selected.cooldown === 0;
+  $("skillBtn").disabled = !skillReady;
+  $("skillBtn").textContent = selected && selected.skill
+    ? `✦ ${selected.skill}${selected.cooldown ? " (" + selected.cooldown + ")" : ""}`
+    : "✦ Skill";
+  $("skillBtn").title = selected ? selected.skillDesc : "";
+  $("waitBtn").disabled = !canAct;
+}
+function renderForecast() {
+  const box = $("forecastBody");
+  const att = selected && selected.side === "hero" ? selected : null;
+  const def = forecastTarget && forecastTarget.alive ? forecastTarget : null;
+  if (!att || !def) {
+    box.innerHTML = `<span class="empty-note">Hover an enemy in reach to preview ` +
+      `damage, hit chance and the counterattack.</span>`;
+    return;
+  }
+  const f = forecast(att, def);
+  const counterTxt = f.counter
+    ? `${f.counter.dmg} dmg · ${f.counter.hit}% hit`
+    : (f.inRange ? "none — out of their range" : "—");
+  box.innerHTML =
+    `<div class="vs"><span class="a">${att.glyph} ${att.name}</span><span>➤</span>` +
+    `<span class="d">${def.name} ${def.glyph}</span></div>` +
+    `<table>` +
+    `<tr><td>Damage${f.magic ? " (magic)" : ""}</td><td>${f.dmg}${f.hillBonus ? " incl. hill +1" : ""}</td></tr>` +
+    `<tr><td>Hit / Crit</td><td>${f.hit}% / ${f.crit}%</td></tr>` +
+    `<tr><td>Defender ground</td><td>${f.defTerrain.name} +${f.defTerrain.def} DEF</td></tr>` +
+    `<tr><td>Counterattack</td><td>${counterTxt}</td></tr>` +
+    `<tr><td>${def.name} HP after</td><td>${Math.max(0, def.hp - f.dmg)} / ${def.maxHp}` +
+    `${f.dmg >= def.hp ? " ☠" : ""}</td></tr></table>` +
+    (f.inRange ? "" : `<div class="empty-note">Move into range ${att.rMin}–${att.rMax} to strike (now ${f.distance} away).</div>`);
+}
+function renderTerrainInfo() {
+  const box = $("terrainInfo");
+  if (!hoverTile) {
+    box.innerHTML = `<span class="empty-note">Hover a tile to inspect the ground.</span>`;
+    return;
+  }
+  const { x, y } = hoverTile, t = terrainAt(x, y), u = unitAt(x, y);
+  box.innerHTML = `<b>${t.glyph} ${t.name}</b> · ${"ABCDEFGHIJ"[x]}${y + 1}` +
+    (t.cost >= 99 ? " · impassable" : ` · move cost ${t.cost}`) +
+    (t.def ? ` · +${t.def} DEF` : "") + (t.avoid ? ` · +${t.avoid} avoid` : "") +
+    `<br>${t.desc}` +
+    (u ? `<br><b>${u.name}</b> the ${u.cls} stands here (${u.hp}/${u.maxHp} HP).` : "");
+}
+
+/* ---------------- player interaction ---------------- */
+function select(unit) {
+  selected = unit; mode = "idle"; forecastTarget = null;
+  if (unit && !unit.done && unit.side === "hero" && phase === "player") {
+    reachable = unit.moved ? new Map([[key(unit.x, unit.y),
+      { cost: 0, prev: null, x: unit.x, y: unit.y }]]) : computeReachable(unit);
+    attackTiles = attackReach(unit, reachable);
+    setHint(unit.moved
+      ? `${unit.name}: Attack, use ${unit.skill}, or Wait.`
+      : `${unit.name} the ${unit.cls} — click a blue tile to move, or Attack / ${unit.skill} / Wait.`);
+  } else {
+    reachable = new Map(); attackTiles = new Set();
+    if (unit) setHint(`${unit.name} the ${unit.cls} — ${unit.hp}/${unit.maxHp} HP.`);
+  }
+  cursor = unit ? { x: unit.x, y: unit.y } : cursor;
+  render();
+}
+function deselect() {
+  selected = null; mode = "idle"; reachable = new Map();
+  attackTiles = new Set(); forecastTarget = null;
+  setHint("Select a hero to begin.");
+  render();
+}
+function finishUnit(unit) {
+  unit.done = true;
+  if (heroes().filter(u => u.alive).every(u => u.done) && !gameOver) {
+    setHint("All heroes have acted — press END TURN.");
+    addLog("All heroes have acted. End the turn when ready.", "sys");
+  }
+  deselect();
+}
+async function animateMove(unit, path) {
+  busy = true; render();
+  for (const step of path.slice(1)) {
+    unit.x = step.x; unit.y = step.y; sfx.move(); render();
+    await sleep(150);
+  }
+  unit.moved = true; busy = false;
+}
+async function onTileClick(x, y) {
+  if (busy || gameOver || phase !== "player") return;
+  cursor = { x, y };
+  const clicked = unitAt(x, y);
+
+  if (mode === "targeting" && selected) {
+    if (clicked && clicked.side === "enemy" &&
+        targetsFrom(selected, enemies()).includes(clicked)) {
+      busy = true; const att = selected; mode = "idle";
+      reachable = new Map(); attackTiles = new Set(); render();
+      await resolveCombat(att, clicked);
+      busy = false; if (!gameOver) finishUnit(att); else render();
+    } else { mode = "idle"; select(selected); }
+    return;
+  }
+  if (mode === "skillTarget" && selected) {
+    if (clicked && clicked.side === "enemy" &&
+        targetsFrom(selected, enemies()).includes(clicked))
+      await useSkill(selected, clicked);
+    else { mode = "idle"; select(selected); }
+    return;
+  }
+  if (mode === "healTarget" && selected) {
+    if (clicked && clicked.side === "hero" && clicked !== selected &&
+        dist(selected, clicked) <= 2 && clicked.hp < clicked.maxHp)
+      await useSkill(selected, clicked);
+    else { mode = "idle"; select(selected); }
+    return;
+  }
+  if (clicked && clicked.side === "hero" && !clicked.done) {
+    sfx.select(); select(clicked); return;
+  }
+  if (selected && !selected.moved && !selected.done &&
+      reachable.has(key(x, y)) && !(x === selected.x && y === selected.y)) {
+    const unit = selected;
+    const path = pathTo(reachable, x, y);
+    reachable = new Map(); attackTiles = new Set(); render();
+    await animateMove(unit, path);
+    addLog(`${unit.name} moves to ${"ABCDEFGHIJ"[x]}${y + 1} (${terrainName(x, y)}).`, "sys");
+    select(unit);
+    return;
+  }
+  if (clicked) { // inspect any unit; forecast if a hero is selected
+    if (selected && clicked.side === "enemy") forecastTarget = clicked;
+    else select(clicked);
+    render(); return;
+  }
+  deselect();
+}
+function onTileHover(x, y) {
+  hoverTile = { x, y };
+  const u = unitAt(x, y);
+  if (selected && selected.side === "hero" && u && u.side === "enemy")
+    forecastTarget = u;
+  render();
+}
+
+/* ---------------- skills ---------------- */
+async function useSkill(unit, target) {
+  busy = true; mode = "idle"; reachable = new Map(); attackTiles = new Set();
+  unit.cooldown = 3;
+  if (unit.cls === "Knight") {                     // Shield Wall (instant)
+    let n = 0;
+    heroes().forEach(a => {
+      if (a.alive && a !== unit && dist(unit, a) === 1) { a.buffDef = 3; n++; }
+    });
+    spawnFloater(unit.x, unit.y, "🛡 SHIELD WALL", "#9fd4ff", 18); sfx.heal();
+    addLog(`🛡 ${unit.name} raises <b>Shield Wall</b> — ${n} adjacent ` +
+           `${n === 1 ? "ally gains" : "allies gain"} +3 DEF until next turn.`, "good");
+    render(); await sleep(480);
+  } else if (unit.cls === "Cleric" && target) {    // Mend
+    const healed = Math.min(12, target.maxHp - target.hp);
+    target.hp += healed;
+    spawnFloater(target.x, target.y, "+" + healed + " HP", "#8ce99a", 21); sfx.heal();
+    addLog(`✚ ${unit.name} mends ${target.name} for <b>${healed} HP</b> ` +
+           `(${target.hp}/${target.maxHp}).`, "good");
+    render(); await sleep(480);
+  } else if (unit.cls === "Archer" && target) {    // Volley
+    addLog(`➹ ${unit.name} looses a <b>Volley</b> at ${target.name}!`, "good");
+    const splash = enemies().filter(e => e.alive && e !== target && dist(e, target) === 1);
+    await strike(unit, target);
+    for (const e of splash) if (e.alive) await strike(unit, e);
+    checkEnd();
+  } else if (unit.cls === "Mage" && target) {      // Ember Nova
+    addLog(`✦ ${unit.name} unleashes <b>Ember Nova</b> on ${target.name}!`, "good");
+    spawnFloater(target.x, target.y, "✦ NOVA ✦", "#ffb340", 24);
+    const splash = enemies().filter(e => e.alive && e !== target && dist(e, target) === 1);
+    await strike(unit, target);
+    for (const e of splash) if (e.alive) await strike(unit, e);
+    checkEnd();
+  }
+  busy = false;
+  if (!gameOver) finishUnit(unit); else render();
+}
+$("attackBtn").addEventListener("click", () => {
+  if (!selected || busy) return;
+  mode = mode === "targeting" ? "idle" : "targeting";
+  if (mode === "targeting") {
+    attackTiles = attackReach(selected, null);
+    const foes = targetsFrom(selected, enemies());
+    forecastTarget = foes[0] || forecastTarget;
+    setHint(`${selected.name}: click a red-highlighted enemy to strike. Esc cancels.`);
+    sfx.select();
+  } else select(selected);
+  render();
+});
+$("skillBtn").addEventListener("click", async () => {
+  if (!selected || busy || selected.cooldown > 0) return;
+  if (selected.cls === "Knight") { await useSkill(selected, null); return; }
+  if (selected.cls === "Cleric") {
+    const allies = heroes().filter(u => u.alive && u !== selected &&
+                                   dist(selected, u) <= 2 && u.hp < u.maxHp);
+    if (!allies.length) { setHint("Mend: no wounded ally within 2 tiles."); return; }
+    mode = "healTarget"; attackTiles = new Set();
+    setHint("Mend: click a green-highlighted ally to restore 12 HP.");
+    render(); return;
+  }
+  if (!targetsFrom(selected, enemies()).length) {
+    setHint(`${selected.skill}: no enemy in range ${selected.rMin}–${selected.rMax}.`);
+    return;
+  }
+  mode = "skillTarget"; attackTiles = attackReach(selected, null);
+  forecastTarget = targetsFrom(selected, enemies())[0];
+  setHint(`${selected.skill}: ${selected.skillDesc} Click a highlighted enemy.`);
+  render();
+});
+$("waitBtn").addEventListener("click", () => {
+  if (!selected || busy) return;
+  addLog(`${selected.name} holds position and waits.`, "sys");
+  finishUnit(selected);
+});
+
+/* ---------------- enemy AI + turn flow ---------------- */
+function aiChooseMove(enemy) {
+  const reach = computeReachable(enemy);
+  let best = null;
+  for (const tile of reach.values()) {
+    for (const hero of heroes().filter(u => u.alive)) {
+      const d = Math.abs(tile.x - hero.x) + Math.abs(tile.y - hero.y);
+      const canHit = d >= enemy.rMin && d <= enemy.rMax;
+      // prefer: can attack, then weakest hero, then defensive ground, then close
+      const score = (canHit ? 1000 : 0) - d * 12 - hero.hp * 2 +
+                    terrainAt(tile.x, tile.y).def * 6 - tile.cost;
+      if (!best || score > best.score)
+        best = { tile, hero, canHit, score };
+    }
+  }
+  return { reach, best };
+}
+async function enemyPhase() {
+  phase = "enemy"; deselect();
+  const banner = $("phaseBanner");
+  banner.classList.remove("sweep"); void banner.offsetWidth; banner.classList.add("sweep");
+  addLog(`☠ <b>Enemy phase</b> — the ash raiders advance!`, "bad");
+  render(); await sleep(650);
+  for (const enemy of enemies()) {
+    if (!enemy.alive || gameOver) continue;
+    selected = enemy; render(); await sleep(320);
+    const { reach, best } = aiChooseMove(enemy);
+    if (best && (best.tile.x !== enemy.x || best.tile.y !== enemy.y)) {
+      await animateMove(enemy, pathTo(reach, best.tile.x, best.tile.y));
+      selected = enemy; render();
+    }
+    const targets = targetsFrom(enemy, heroes())
+      .sort((a, b) => a.hp - b.hp);
+    if (targets.length && !gameOver) {
+      forecastTarget = null;
+      addLog(`${enemy.name} the ${enemy.cls} attacks ${targets[0].name}!`, "bad");
+      render(); await sleep(300);
+      await resolveCombat(enemy, targets[0]);
+    } else {
+      addLog(`${enemy.name} advances toward the ford.`, "sys");
+    }
+    enemy.done = true; selected = null; render();
+    await sleep(300);
+  }
+  if (!gameOver) startPlayerTurn();
+}
+function startPlayerTurn() {
+  turn++; phase = "player"; busy = false;
+  heroes().forEach(u => { u.done = false; u.moved = false; u.buffDef = 0;
+                          if (u.cooldown > 0) u.cooldown--; });
+  enemies().forEach(u => { u.done = false; u.moved = false; });
+  const banner = $("phaseBanner");
+  banner.classList.remove("sweep"); void banner.offsetWidth; banner.classList.add("sweep");
+  addLog(`⚔ <b>Turn ${turn}</b> — player phase. Rout the ash raiders!`, "sys");
+  heroes().filter(u => u.alive && MAP[u.y][u.x] === "T" && u.hp < u.maxHp)
+    .forEach(u => {
+      const healed = Math.min(4, u.maxHp - u.hp); u.hp += healed;
+      spawnFloater(u.x, u.y, "+" + healed + " HP", "#8ce99a", 17);
+      addLog(`⌂ ${u.name} rests in the fort and recovers ${healed} HP.`, "good");
+    });
+  setHint("Select a hero to begin.");
+  render();
+}
+$("endTurnBtn").addEventListener("click", async () => {
+  if (phase !== "player" || busy || gameOver) return;
+  busy = true; render();
+  await enemyPhase();
+  busy = false; render();
+});
+function restart() {
+  resetState();
+  $("endOverlay").classList.remove("show");
+  addLog("⚔ The ember knights reach the ford. <b>Rout the ash raiders!</b>", "sys");
+  addLog("Hold the bridge, fight from forest and hill, keep Elowen safe.", "sys");
+  setHint("Select a hero to begin.");
+  render();
+}
+$("restartBtn").addEventListener("click", restart);
+$("againBtn").addEventListener("click", restart);
+$("soundBtn").addEventListener("click", () => {
+  soundOn = !soundOn;
+  $("soundBtn").textContent = soundOn ? "🔊" : "🔇";
+});
+$("helpBtn").addEventListener("click", () =>
+  $("helpPanel").classList.toggle("show"));
+
+/* ---------------- keyboard ---------------- */
+document.addEventListener("keydown", e => {
+  if (busy || gameOver || phase !== "player") return;
+  const k = e.key.toLowerCase();
+  const moves = { arrowup: [0,-1], w: [0,-1], arrowdown: [0,1], s: [0,1],
+                  arrowleft: [-1,0], a: [-1,0], arrowright: [1,0], d: [1,0] };
+  if (moves[k]) {
+    cursor.x = clamp(cursor.x + moves[k][0], 0, COLS - 1);
+    cursor.y = clamp(cursor.y + moves[k][1], 0, ROWS - 1);
+    onTileHover(cursor.x, cursor.y); e.preventDefault();
+  } else if (k === "enter" || k === " ") {
+    onTileClick(cursor.x, cursor.y); e.preventDefault();
+  } else if (k === "escape") {
+    if (mode !== "idle" && selected) select(selected); else deselect();
+  } else if (k === "tab") {
+    e.preventDefault();
+    const ready = heroes().filter(u => u.alive && !u.done);
+    if (!ready.length) return;
+    const i = ready.indexOf(selected);
+    select(ready[(i + 1) % ready.length]); sfx.select();
+  } else if (k === "e") {
+    $("endTurnBtn").click();
+  }
+});
+
+/* ---------------- screenshot presets (?shot=) ----------------
+   Instant, deterministic mid-battle states for cover art. */
+const byName = n => units.find(u => u.name === n);
+function place(name, x, y, hp, done) {
+  const u = byName(name); u.x = x; u.y = y;
+  if (hp !== undefined) u.hp = hp;
+  if (done !== undefined) u.done = done;
+  return u;
+}
+function seedLog(lines) { lines.forEach(([html, cls]) => addLog(html, cls)); }
+function applyShot(shot) {
+  if (shot === "cover") {
+    turn = 3;
+    place("Aldric", 5, 3, 26); place("Mira", 3, 4, 19, true);
+    place("Sera", 2, 2, 17);   place("Elowen", 1, 4, 22);
+    place("Ghor", 6, 3, 19);   place("Vex", 7, 3, 33);
+    place("Pell", 7, 5, 27);   place("Rook", 8, 2, 18);
+    place("Maud", 8, 4, 21);   place("Skarn", 6, 6, 20);
+    seedLog([
+      ["⚔ <b>Turn 3</b> — player phase. Rout the ash raiders!", "sys"],
+      ["⌂ Sera rests in the fort and recovers 4 HP.", "good"],
+      ["Rook shoots Mira for <b>5</b> (Mira 19/24 HP, Forest +2 DEF).", "bad"],
+      ["➹ Mira hits Rook for <b>6</b> (Rook 18/22 HP, Hill +1 DEF).", "good"],
+      ["✦ Sera unleashes <b>Ember Nova</b> on Vex!", "good"],
+      ["Sera hits Vex for <b>7</b> (Vex 33/40 HP, Plains +0 DEF).", "good"]
+    ]);
+    select(byName("Aldric"));
+    hoverTile = { x: 6, y: 3 }; forecastTarget = byName("Ghor");
+    setHint("Aldric holds the bridge — blue tiles move, red tiles are in sword reach. Hover Ghor to read the forecast.");
+    render();
+  } else if (shot === "move") {
+    turn = 2;
+    place("Aldric", 4, 3, 34); place("Mira", 2, 5, 24);
+    place("Sera", 2, 2, 22);   place("Elowen", 1, 4, 26);
+    place("Ghor", 6, 4, 32);   place("Vex", 7, 3, 40);
+    place("Pell", 6, 5, 27);   place("Rook", 8, 2, 22);
+    place("Maud", 8, 4, 21);   place("Skarn", 6, 6, 26);
+    seedLog([
+      ["⚔ <b>Turn 2</b> — player phase. Rout the ash raiders!", "sys"],
+      ["Ghor advances toward the ford.", "sys"],
+      ["Aldric moves to E4 (Plains).", "sys"],
+      ["☠ <b>Enemy phase</b> — the ash raiders advance!", "bad"]
+    ]);
+    select(byName("Mira"));
+    hoverTile = { x: 4, y: 4 }; cursor = { x: 4, y: 4 };
+    forecastTarget = byName("Ghor");
+    setHint("Mira the Archer — dotted path to the forest: +2 DEF, +15 avoid, and her bow reaches 2–3 tiles.");
+    render();
+  } else if (shot === "combat") {
+    turn = 3;
+    place("Aldric", 5, 3, 24); place("Mira", 3, 4, 19, true);
+    place("Sera", 2, 2, 17);   place("Elowen", 2, 4, 22);
+    place("Ghor", 6, 3, 7);    place("Vex", 7, 3, 33);
+    place("Pell", 7, 5, 21);   place("Rook", 8, 2, 18);
+    place("Maud", 8, 4, 15);   place("Skarn", 6, 6, 20);
+    seedLog([
+      ["Rook strikes at Mira — <b>miss</b> (73% to hit, Mira on Forest).", "good"],
+      ["Maud hits Elowen for <b>4</b> (Elowen 22/26 HP, Plains +0 DEF).", "bad"],
+      ["Ghor counterattacks!", "sys"],
+      ["Ghor hits Aldric for <b>6</b> (Aldric 24/34 HP, Bridge +0 DEF).", "bad"],
+      ["Aldric hits Ghor for <b>18</b> — critical! (Ghor 7/32 HP, Plains +0 DEF).", "good"]
+    ]);
+    const aldric = byName("Aldric"); aldric.moved = true;
+    select(aldric);
+    hoverTile = { x: 6, y: 3 }; forecastTarget = byName("Ghor");
+    setHint("Critical hit! Ghor is reeling at 7 HP — one more strike finishes the brute.");
+    render();
+    spawnFloater(6, 3, "CRIT −18", "#ffd43b", 28);
+    spawnFloater(5, 3, "−6", "#ff8787", 19);
+  } else if (shot === "victory") {
+    turn = 5;
+    place("Aldric", 7, 3, 21); place("Mira", 6, 4, 16);
+    place("Sera", 6, 3, 14);   place("Elowen", 5, 4, 24);
+    enemies().forEach(u => { u.hp = 0; u.alive = false; });
+    seedLog([
+      ["Mira hits Rook for <b>9</b> (Rook 0/22 HP, Hill +1 DEF).", "good"],
+      ["☠ <b>Rook</b> the Bowman falls!", "good"],
+      ["Aldric hits Vex for <b>11</b> — critical! (Vex 0/40 HP, Plains +0 DEF).", "good"],
+      ["☠ <b>Vex</b> the Raider Captain falls!", "good"]
+    ]);
+    hoverTile = { x: 7, y: 3 };
+    render();
+    checkEnd();
+  }
+}
+
+/* ---------------- init ---------------- */
+buildBoard();
+resetState();
+if (["cover", "move", "combat", "victory"].includes(SHOT)) {
+  applyShot(SHOT);
+} else {
+  addLog("⚔ The ember knights reach the ford. <b>Rout the ash raiders!</b>", "sys");
+  addLog("Hold the bridge, fight from forest and hill, keep Elowen safe.", "sys");
+  addLog("Captain Vex ★ waits across the river with five raiders.", "bad");
+  select(byName("Aldric"));
+}
+</script>
+</body>
+</html>
